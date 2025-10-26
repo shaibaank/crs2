@@ -1,0 +1,270 @@
+// This is your Prisma schema file
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  STUDENT
+  ALUMNI
+  EMPLOYER
+  ADMIN
+}
+
+enum ReferralStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  ISSUED
+  INTERVIEW_SCHEDULED
+  OFFER_RECEIVED
+  HIRED
+  REJECTED
+}
+
+enum MentorshipStatus {
+  REQUESTED
+  ACCEPTED
+  SCHEDULED
+  COMPLETED
+  DECLINED
+}
+
+enum TrustEventType {
+  REFERRAL_HIRED
+  POSITIVE_FEEDBACK
+  MENTORSHIP_COMPLETED
+  INACTIVITY_DECAY
+}
+
+model User {
+  id                String   @id @default(cuid())
+  email             String   @unique
+  passwordHash      String?
+  role              UserRole
+  firstName         String
+  lastName          String
+  avatar            String?
+  phone             String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  lastActiveAt      DateTime @default(now())
+
+  // Role-specific profiles
+  studentProfile    StudentProfile?
+  alumniProfile     AlumniProfile?
+  employerProfile   EmployerProfile?
+
+  // Relations
+  sentRequests      MentorshipRequest[] @relation("StudentRequests")
+  receivedRequests  MentorshipRequest[] @relation("AlumniRequests")
+  referralsIssued   Referral[]          @relation("AlumniReferrals")
+  referralsReceived Referral[]          @relation("StudentReferrals")
+  trustEvents       TrustEvent[]
+  auditLogs         AuditLog[]
+
+  @@index([email])
+  @@index([role])
+}
+
+model StudentProfile {
+  id              String   @id @default(cuid())
+  userId          String   @unique
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  university      String
+  major           String
+  graduationYear  Int
+  batch           String
+  skills          String[] // Array of skill tags
+  targetCompanies String[] // Companies student is interested in
+  targetRoles     String[] // Roles student is interested in
+  resumeUrl       String?
+  portfolioUrl    String?
+  linkedinUrl     String?
+  githubUrl       String?
+  bio             String?
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model AlumniProfile {
+  id              String   @id @default(cuid())
+  userId          String   @unique
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  company         String
+  role            String
+  yearsExperience Int
+  batch           String
+  skills          String[] // Array of skill tags
+  university      String
+  major           String
+  graduationYear  Int
+  linkedinUrl     String?
+  verified        Boolean  @default(false)
+  trustScore      Int      @default(50)
+  
+  // Mentorship availability
+  available       Boolean  @default(true)
+  maxMentees      Int      @default(5)
+  bio             String?
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([company])
+  @@index([trustScore])
+}
+
+model EmployerProfile {
+  id              String   @id @default(cuid())
+  userId          String   @unique
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  company         String
+  role            String
+  verified        Boolean  @default(false)
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model Job {
+  id              String   @id @default(cuid())
+  title           String
+  company         String
+  location        String
+  description     String
+  requirements    String[]
+  salary          String?
+  type            String   // Full-time, Internship, etc.
+  applyUrl        String?
+  active          Boolean  @default(true)
+
+  referrals       Referral[]
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([company])
+  @@index([active])
+}
+
+model MentorshipRequest {
+  id              String            @id @default(cuid())
+  studentId       String
+  student         User              @relation("StudentRequests", fields: [studentId], references: [id], onDelete: Cascade)
+  alumniId        String
+  alumni          User              @relation("AlumniRequests", fields: [alumniId], references: [id], onDelete: Cascade)
+  
+  targetCompany   String?
+  targetRole      String?
+  message         String
+  status          MentorshipStatus  @default(REQUESTED)
+  
+  // Scheduling
+  proposedSlots   DateTime[]
+  scheduledAt     DateTime?
+  meetingUrl      String?
+  
+  // Feedback
+  studentFeedback String?
+  alumniFeedback  String?
+  studentRating   Int?
+  alumniRating    Int?
+  
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([studentId])
+  @@index([alumniId])
+  @@index([status])
+}
+
+model Referral {
+  id              String          @id @default(cuid())
+  studentId       String
+  student         User            @relation("StudentReferrals", fields: [studentId], references: [id], onDelete: Cascade)
+  alumniId        String
+  alumni          User            @relation("AlumniReferrals", fields: [alumniId], references: [id], onDelete: Cascade)
+  jobId           String
+  job             Job             @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  
+  status          ReferralStatus  @default(PENDING)
+  token           String          @unique
+  tokenUsed       Boolean         @default(false)
+  
+  // Metadata
+  message         String?
+  resumeUrl       String?
+  
+  // Lifecycle tracking
+  interviewDate   DateTime?
+  offerDate       DateTime?
+  hireDate        DateTime?
+  
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  auditLogs       AuditLog[]
+
+  @@index([studentId])
+  @@index([alumniId])
+  @@index([jobId])
+  @@index([status])
+  @@index([token])
+}
+
+model TrustEvent {
+  id              String          @id @default(cuid())
+  userId          String
+  user            User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  type            TrustEventType
+  scoreChange     Int
+  description     String
+  metadata        Json?
+
+  createdAt       DateTime @default(now())
+
+  @@index([userId])
+  @@index([createdAt])
+}
+
+model AuditLog {
+  id              String   @id @default(cuid())
+  userId          String?
+  user            User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  referralId      String?
+  referral        Referral? @relation(fields: [referralId], references: [id], onDelete: Cascade)
+  
+  action          String
+  metadata        Json?
+  ipAddress       String?
+
+  createdAt       DateTime @default(now())
+
+  @@index([userId])
+  @@index([referralId])
+  @@index([createdAt])
+}
+
+model MatchCache {
+  id              String   @id @default(cuid())
+  studentId       String
+  results         Json
+  expiresAt       DateTime
+
+  createdAt       DateTime @default(now())
+
+  @@index([studentId])
+  @@index([expiresAt])
+}
+
